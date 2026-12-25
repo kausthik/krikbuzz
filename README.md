@@ -1,24 +1,110 @@
 # Krikbuzz Live
 
-A real-time, mobile-first cricket match centre with AI.
+A real-time, mobile-first cricket match centre with AI: a live scoreboard, ball-by-ball feed, over predictions with a leaderboard, moderated fan chat, and questions answered from the match data.
 
-> Work in progress. Setup steps, the live link and test logins will be added as the build goes on.
+**Live link:** _to be added after the first deploy_
+
+**Test logins:** _to be added after the first deploy (demo-only accounts)_
+
+How it works inside: [ARCHITECTURE.md](ARCHITECTURE.md).
+
+## Run it locally
+
+You need Node 22 or newer and a Postgres database (Neon, or a local one).
+
+```bash
+cd server
+npm install
+cp .env.example .env      # then fill in the values
+npm run seed              # creates the tables and the admin account
+npm run dev               # API, WebSocket and simulator on http://localhost:3020
+
+cd ../client              # in a second terminal
+npm install
+npm run dev               # the app, on the address Vite prints
+```
+
+| Variable | What it is |
+|---|---|
+| `DATABASE_URL` | Postgres URL for queries (Neon: the pooled one) |
+| `DATABASE_URL_DIRECT` | Postgres URL without the pooler, for the simulator's lock |
+| `JWT_SECRET` | Long random string |
+| `GROQ_API_KEY`, `GROQ_MODEL` | Optional. Without them the app uses its built-in fallbacks |
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Used only by `npm run seed` |
+| `PORT` | Defaults to 3020. Render sets it by itself |
+
+## Tests
+
+```bash
+createdb krikbuzz_test    # once; or set TEST_DATABASE_URL (the name must contain "test")
+cd server
+npm run typecheck
+npm test
+npm run load -- wss://your-app.onrender.com    # 50 WebSocket fans for 30 seconds
+```
+
+The tests run against a real Postgres, because the locks and unique rules are what they check. They empty that database first. They never call Groq.
+
+## Deploy on Render
+
+One web service, root directory left empty:
+
+- **Build:** `cd client && npm ci --include=dev && npm run build && cd ../server && npm ci --include=dev && npm run build`
+- **Start:** `cd server && npm start`
+- **Health check path:** `/api/health`
+- **Environment:** the variables above, except `PORT`
+
+Run `npm run seed` once from your own computer with the production `DATABASE_URL` in `server/.env`. An uptime pinger should call `/api/health` every 10 minutes, because the free service sleeps after 15 idle minutes and that stops the match.
 
 ## Feature status
 
-| Step | Feature | Status |
-|---|---|---|
-| 1 | Repo, health API, first deploy | Health API done, deploy pending |
+| Feature | Status |
+|---|---|
+| Signup, login, fan and admin roles | Done |
+| Ball simulator, matches, balls and scorecard | Done |
+| WebSocket feed with replay after a reconnect | Done |
+| Predictions, over lock, scoring, live leaderboard | Done |
+| Chat with rate limit and moderation | Done. LLM check not yet tried with a real Groq key |
+| AI commentary and "Ask the match" | Done. Fallbacks tested; LLM path tested only with a fake Groq |
+| Mobile UI with loading, empty and error states | Done |
+| 50-client load test | Passed locally: slowest ball 11 ms. Live link pending |
+| Deploy | Pending |
+| Bonus: voice, offline PWA, push notifications | Not started |
 
 ## Our decisions
 
 Things the brief leaves open, and what we chose.
 
+**API**
+- Login is needed for predictions, chat, ask and simulate. Everything else is public, including the WebSocket.
+- Status codes: 201 created, 400 invalid input, 401 no or bad token, 403 wrong role, 404 unknown match, 409 locked or duplicate, 422 blocked by moderation, 429 rate limit.
+- `GET /api/matches` and `/leaderboard` return plain arrays.
+- Extra endpoints: `GET /api/matches/:id` (scorecard and `lastSeq`), `GET /api/matches/:id/chat` (last 50 messages), `GET /api/matches/:id/predictions` (your own, this match).
+- `simulate` takes an optional `{ "count": 1-36 }` and bowls that many balls immediately.
+- A WebSocket without `since` gets live balls only. `since=0` gets the full history.
+- Only balls have `"type": "ball"`. Other messages are `commentary`, `chat` and `leaderboard`.
+- An "ask" refusal is HTTP 200 with an `answer`.
+
+**Cricket**
+- Over numbers start at 1 in the API. Scores use cricket notation, such as `7.3`.
+- An over's runs include wides and no-balls.
+- The scripted match has no byes or leg byes. A run out always removes the striker.
+
+**Limits**
+- Chat: 5 messages in any 10 seconds. Ask: 10 a minute. Login: 20 tries a minute per email.
+- The word list runs before the LLM, so clear abuse is blocked instantly and without using quota. The LLM then judges the rest. If it fails, the word list's answer stands, so subtle abuse could pass while Groq is down.
+
+**Groq's free quota**
+- The match bowls 24 balls a minute, too many for one LLM call each. Every scripted ball gets its AI line once, is saved in `commentary_cache`, and is reused on every repeat.
+- Commentary makes at most one call every 6 seconds, so chat and ask have room. Until a ball has its AI line, it shows a template line. The cache fills over the first few repeats.
+- After a 429 from Groq, all calls stop for as long as Groq asks.
+
+**Project**
 - **Separate client and server folders.** `client/` (React + Vite + Tailwind) and `server/` (Express + `ws`) each have their own packages. Shared types live in `shared/`.
-- **One deploy, one URL.** Vite turns the React app into static files. Express serves them along with the API and the WebSocket, so we have no CORS and only one Render service.
+- **One scoring function.** The browser imports the server's `scorecard.ts`, so both count the same way.
+- **One deploy, one URL.** Express serves the built React app along with the API and the WebSocket, so there is no CORS.
 - **Two processes in development.** Vite runs with hot reload and forwards `/api` and `/ws` to Express.
-- **Secrets only on the server.** Only the server reads `.env`. The client gets no secrets, because anything in the frontend bundle is public.
-- **`.env.example` lives in `server/`**, next to the only code that reads it. Copy it to `server/.env`.
+- **Secrets only on the server.** Anything in the frontend bundle is public. `.env.example` lives in `server/`, next to the only code that reads it.
 
 ## AI usage log
 
@@ -26,3 +112,4 @@ Things the brief leaves open, and what we chose.
 |---|---|---|
 | 2026-12-23 | Whether to split frontend and backend, and how Express can serve the React app | Agreed on separate folders and one deploy; wrote the decisions above |
 | 2026-12-23 | Server setup commands, tsconfig build settings, `.env.example` | Wrote the health route myself; AI added build/dev/start scripts and checked it with curl |
+| 2026-12-25 | Build the rest of the app end to end from my written spec (`CLAUDE.md`) | AI wrote the server, client, tests and docs. It ran the tests, a 50-client load test and a browser check locally |

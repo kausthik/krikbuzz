@@ -23,3 +23,26 @@ We run two processes. Vite gives hot reload and forwards `/api` and `/ws` to Exp
 
 **Where do secrets go?**
 Only the server reads `.env`. Anything in the client bundle is public, so it gets no secrets.
+
+## 25 Dec: how the main parts work
+
+**How does a reconnecting fan get missed balls?**
+The browser remembers the last `seq` it saw and reconnects with `since=<that seq>`. The server adds the fan to the live list first but holds new balls, sends the missed ones from the database, then the held ones, then goes live. Joining before reading is the key: the other way round, a ball bowled in between would be lost. Code: `catchUp` and `join` in `server/src/ws/hub.ts`.
+
+**How can two people not break a prediction?**
+Two rules, both in the database. The primary key (user, match, cycle, innings, over) allows one prediction per over. A lock on the match row means bowling and predicting cannot overlap, so nobody gets in after the first ball. Code: `routes/predictions.ts` and `simulator/bowl.ts`.
+
+**Why are predictions scored in the same transaction as the ball?**
+If the server crashed between "save the ball" and "give the points", the points would be lost. Together, both happen or neither does.
+
+**How do you stop the AI from inventing stats?**
+Code does the maths. The AI gets the finished numbers and only writes the sentence. Then we check every number in the sentence against our numbers, and throw the sentence away if one is not there. Weak spot to admit: it could still give a real number to the wrong player.
+
+**Why does the commentary not call the AI for every ball?**
+24 balls a minute is too much for the free quota. The match is scripted and repeats, so each ball needs its line only once. We save it and reuse it.
+
+**What happens when a new version is deployed?**
+For a few seconds two servers run. Only the one holding the Postgres lock bowls. The other copies new balls from the database to its fans. When the old one stops, the lock is free and the new one carries on from the last saved ball.
+
+**What breaks first at 100,000 fans?**
+The single WebSocket hub, then the rush of reconnects hitting the database.
