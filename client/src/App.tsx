@@ -1,122 +1,140 @@
-import { useState } from 'react'
-import heroImg from './assets/hero.png'
-import reactLogo from './assets/react.svg'
-import viteLogo from './assets/vite.svg'
-import './App.css'
+import { useCallback, useState } from 'react'
+import { ApiError, loadSession, saveSession, type Session } from './api'
+import { label, outcome } from './ball'
+import { Ask } from './components/Ask'
+import { Chat } from './components/Chat'
+import { Feed } from './components/Feed'
+import { LoginDialog } from './components/LoginDialog'
+import { Panel, Problem } from './components/Panel'
+import { Predict } from './components/Predict'
+import { Scoreboard } from './components/Scoreboard'
+import { Scorecard } from './components/Scorecard'
+import { useMatch } from './useMatch'
 
-function App() {
-  const [count, setCount] = useState(0)
+const TABS = ['Balls', 'Predict', 'Chat', 'Ask', 'Card'] as const
 
-  return (
-    <>
-      <section id="center">
-        <div className="hero">
-          <img src={heroImg} className="base" width="170" height="179" alt="" />
-          <img src={reactLogo} className="framework" alt="React logo" />
-          <img src={viteLogo} className="vite" alt="Vite logo" />
-        </div>
-        <div>
-          <h1>Get started</h1>
-          <p>
-            Edit <code>src/App.tsx</code> and save to test <code>HMR</code>
-          </p>
-        </div>
-        <button
-          type="button"
-          className="counter"
-          onClick={() => setCount((count) => count + 1)}
-        >
-          Count is {count}
-        </button>
-      </section>
-
-      <div className="ticks"></div>
-
-      <section id="next-steps">
-        <div id="docs">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#documentation-icon"></use>
-          </svg>
-          <h2>Documentation</h2>
-          <p>Your questions, answered</p>
-          <ul>
-            <li>
-              <a href="https://vite.dev/" target="_blank">
-                <img className="logo" src={viteLogo} alt="" />
-                Explore Vite
-              </a>
-            </li>
-            <li>
-              <a href="https://react.dev/" target="_blank">
-                <img className="button-icon" src={reactLogo} alt="" />
-                Learn more
-              </a>
-            </li>
-          </ul>
-        </div>
-        <div id="social">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#social-icon"></use>
-          </svg>
-          <h2>Connect with us</h2>
-          <p>Join the Vite community</p>
-          <ul>
-            <li>
-              <a href="https://github.com/vitejs/vite" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#github-icon"></use>
-                </svg>
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a href="https://chat.vite.dev/" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#discord-icon"></use>
-                </svg>
-                Discord
-              </a>
-            </li>
-            <li>
-              <a href="https://x.com/vite_js" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#x-icon"></use>
-                </svg>
-                X.com
-              </a>
-            </li>
-            <li>
-              <a href="https://bsky.app/profile/vite.dev" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#bluesky-icon"></use>
-                </svg>
-                Bluesky
-              </a>
-            </li>
-          </ul>
-        </div>
-      </section>
-
-      <div className="ticks"></div>
-      <section id="spacer"></section>
-    </>
-  )
+const STATUS = {
+  connecting: { text: 'Connecting...', dot: 'bg-mute' },
+  live: { text: 'Live', dot: 'bg-live motion-safe:animate-pulse' },
+  reconnecting: { text: 'Reconnecting...', dot: 'bg-lamp' },
 }
 
-export default App
+export default function App() {
+  const { state, connection, error, retry, dispatch } = useMatch()
+  const [session, setSession] = useState(loadSession)
+  const [loginOpen, setLoginOpen] = useState(false)
+  const [tab, setTab] = useState<(typeof TABS)[number]>('Balls')
+
+  function changeSession(next: Session | null) {
+    saveSession(next)
+    setSession(next)
+  }
+  const openLogin = () => setLoginOpen(true)
+  // An expired login: forget it and ask again
+  const onError = useCallback((err: unknown) => {
+    if (err instanceof ApiError && err.status === 401) {
+      saveSession(null)
+      setSession(null)
+      setLoginOpen(true)
+    }
+  }, [])
+
+  const latest = state?.feed[0]
+  const status = STATUS[connection]
+
+  return (
+    <div className="mx-auto max-w-6xl p-3 pb-24 lg:pb-6">
+      <header className="mb-3 flex items-center justify-between gap-2">
+        <h1 className="text-xl font-bold">Krikbuzz</h1>
+        {!error && (
+          <p role="status" className="flex items-center gap-2 text-sm">
+            <span className={`size-2.5 rounded-full ${status.dot}`} />
+            {status.text}
+          </p>
+        )}
+        {session ? (
+          <button type="button" className="btn-quiet text-sm" onClick={() => changeSession(null)}>
+            Log out
+          </button>
+        ) : (
+          <button type="button" className="btn-quiet text-sm" onClick={openLogin}>
+            Log in
+          </button>
+        )}
+      </header>
+
+      <p aria-live="polite" className="sr-only">
+        {latest && `${label(latest)}, ${latest.batter}: ${outcome(latest)}`}
+      </p>
+
+      <main>
+        {error ? (
+          <div className="rounded-lg bg-panel p-4">
+            <Problem>{error}</Problem>
+            <button type="button" className="btn mt-3" onClick={retry}>
+              Try again
+            </button>
+          </div>
+        ) : !state ? (
+          <div role="status" className="grid gap-3">
+            <span className="sr-only">Loading the match</span>
+            <div className="h-64 rounded-lg bg-panel motion-safe:animate-pulse" />
+            <div className="h-96 rounded-lg bg-panel motion-safe:animate-pulse" />
+          </div>
+        ) : (
+          <div className="grid items-start gap-3 lg:grid-cols-3">
+            <div className="grid min-w-0 gap-3">
+              <Scoreboard match={state.match} feed={state.feed} />
+              <Panel title="Predict the next over" hidden={tab !== 'Predict'}>
+                <Predict latest={latest} leaderboard={state.leaderboard} session={session} onLogin={openLogin} onError={onError} />
+              </Panel>
+            </div>
+            <div className="grid min-w-0 gap-3">
+              <Panel title="Ball by ball" hidden={tab !== 'Balls'}>
+                <Feed feed={state.feed} />
+              </Panel>
+              <Panel title="Ask the match" hidden={tab !== 'Ask'}>
+                <Ask session={session} onLogin={openLogin} onError={onError} />
+              </Panel>
+            </div>
+            <div className="grid min-w-0 gap-3">
+              <Panel title="Fan chat" hidden={tab !== 'Chat'}>
+                <Chat chat={state.chat} session={session} onLogin={openLogin} onError={onError}
+                  onSent={(message) => dispatch({ type: 'chat', ...message })} />
+              </Panel>
+              <Panel title="Scorecard" hidden={tab !== 'Card'}>
+                <Scorecard match={state.match} />
+              </Panel>
+            </div>
+          </div>
+        )}
+      </main>
+
+      {state && !error && (
+        <nav aria-label="Sections" className="fixed inset-x-0 bottom-0 grid grid-cols-5 border-t border-line bg-night pb-[env(safe-area-inset-bottom)] lg:hidden">
+          {TABS.map((name) => (
+            <button
+              key={name}
+              type="button"
+              aria-pressed={tab === name}
+              onClick={() => setTab(name)}
+              className="min-h-14 border-t-2 border-transparent text-sm -outline-offset-4 aria-pressed:border-lamp aria-pressed:font-semibold aria-pressed:text-lamp"
+            >
+              {name}
+            </button>
+          ))}
+        </nav>
+      )}
+
+      {loginOpen && (
+        <LoginDialog
+          onClose={() => setLoginOpen(false)}
+          onDone={(next) => {
+            changeSession(next)
+            setLoginOpen(false)
+          }}
+        />
+      )}
+    </div>
+  )
+}
