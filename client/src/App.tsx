@@ -1,6 +1,7 @@
 import { useCallback, useState } from 'react'
 import { ApiError, loadSession, saveSession, type Session } from './api'
 import { label, outcome } from './ball'
+import { Alerts } from './components/Alerts'
 import { Ask } from './components/Ask'
 import { Chat } from './components/Chat'
 import { Feed } from './components/Feed'
@@ -9,6 +10,7 @@ import { Panel, Problem } from './components/Panel'
 import { Predict } from './components/Predict'
 import { Scoreboard } from './components/Scoreboard'
 import { Scorecard } from './components/Scorecard'
+import { Summary } from './components/Summary'
 import { useMatch } from './useMatch'
 
 const TABS = ['Balls', 'Predict', 'Chat', 'Ask', 'Card'] as const
@@ -17,10 +19,11 @@ const STATUS = {
   connecting: { text: 'Connecting...', dot: 'bg-mute' },
   live: { text: 'Live', dot: 'bg-live motion-safe:animate-pulse' },
   reconnecting: { text: 'Reconnecting...', dot: 'bg-lamp' },
+  offline: { text: 'Offline', dot: 'bg-mute' },
 }
 
 export default function App() {
-  const { state, connection, error, retry, dispatch } = useMatch()
+  const { state, connection, error, savedAt, retry, dispatch } = useMatch()
   const [session, setSession] = useState(loadSession)
   const [loginOpen, setLoginOpen] = useState(false)
   const [tab, setTab] = useState<(typeof TABS)[number]>('Balls')
@@ -84,7 +87,16 @@ export default function App() {
         ) : (
           <div className="grid items-start gap-3 lg:grid-cols-3">
             <div className="grid min-w-0 gap-3">
-              <Scoreboard match={state.match} feed={state.feed} />
+              {savedAt && (
+                <p role="status" className="rounded-md border border-lamp px-3 py-2 text-sm">
+                  You are offline. This is the score from{' '}
+                  {new Date(savedAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}. It updates by itself
+                  once you are back online.
+                </p>
+              )}
+              <Scoreboard match={state.match} feed={state.feed}>
+                <Alerts session={session} onLogin={openLogin} onError={onError} />
+              </Scoreboard>
               <Panel title="Predict the next over" hidden={tab !== 'Predict'}>
                 <Predict latest={latest} leaderboard={state.leaderboard} session={session} onLogin={openLogin} onError={onError} />
               </Panel>
@@ -93,6 +105,11 @@ export default function App() {
               <Panel title="Ball by ball" hidden={tab !== 'Balls'}>
                 <Feed feed={state.feed} />
               </Panel>
+              {state.summary && (
+                <div className={tab === 'Balls' || tab === 'Card' ? '' : 'hidden lg:block'}>
+                  <Summary summary={state.summary} />
+                </div>
+              )}
               <Panel title="Ask the match" hidden={tab !== 'Ask'}>
                 <Ask session={session} onLogin={openLogin} onError={onError} />
               </Panel>

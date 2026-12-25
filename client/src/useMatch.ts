@@ -1,7 +1,8 @@
 import { useEffect, useReducer, useState } from 'react'
-import type { Ball, ChatMessage, LeaderboardRow, MatchDetail, ServerMessage } from '../../shared/types'
+import type { Ball, ChatMessage, InningsSummary, LeaderboardRow, MatchDetail, ServerMessage } from '../../shared/types'
 import { applyBall } from '../../server/src/scoring/scorecard'
-import { api, MATCH, messageOf } from './api'
+import { api, ApiError, MATCH, messageOf } from './api'
+import { loadSaved, saveMatch } from './saved'
 
 const FEED_SIZE = 40
 const CHAT_SIZE = 100
@@ -12,6 +13,8 @@ export interface MatchState {
   feed: Ball[]
   chat: ChatMessage[]
   leaderboard: LeaderboardRow[]
+  /** The latest finished innings */
+  summary: InningsSummary | null
 }
 
 function reduce(state: MatchState | null, message: { type: 'loaded'; state: MatchState } | ServerMessage): MatchState | null {
@@ -32,10 +35,12 @@ function reduce(state: MatchState | null, message: { type: 'loaded'; state: Matc
       return { ...state, chat: [...state.chat, message].slice(-CHAT_SIZE) }
     case 'leaderboard':
       return { ...state, leaderboard: message.leaderboard }
+    case 'summary':
+      return { ...state, summary: message }
   }
 }
 
-export type Connection = 'connecting' | 'live' | 'reconnecting'
+export type Connection = 'connecting' | 'live' | 'reconnecting' | 'offline'
 
 /** Loads the match once, then keeps it up to date over one WebSocket that reconnects by itself. */
 export function useMatch() {
@@ -43,6 +48,12 @@ export function useMatch() {
   const [connection, setConnection] = useState<Connection>('connecting')
   const [error, setError] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
+  /** Set while the screen shows a saved score instead of the live one */
+  const [savedAt, setSavedAt] = useState<number | null>(null)
+
+  useEffect(() => {
+    if (state && !savedAt) saveMatch(state)
+  }, [state, savedAt])
 
   useEffect(() => {
     const abort = new AbortController()
@@ -77,10 +88,12 @@ export function useMatch() {
 
     async function refreshSocial() {
       try {
-        const [chat, leaderboard] = await Promise.all([
+        const [chat, leaderboard, { summary }] = await Promise.all([
           api<ChatMessage[]>(`${MATCH}/chat`, { signal }),
           api<LeaderboardRow[]>(`${MATCH}/leaderboard`, { signal }),
+          api<{ summary: InningsSummary | null }>(`${MATCH}/summary`, { signal }),
         ])
+        if (summary) dispatch({ type: 'summary', ...summary })
         for (const message of chat) dispatch({ type: 'chat', ...message })
         dispatch({ type: 'leaderboard', leaderboard })
       } catch {
@@ -90,27 +103,37 @@ export function useMatch() {
 
     async function load() {
       try {
-        const [match, chat, leaderboard] = await Promise.all([
+        const [match, chat, leaderboard, { summary }] = await Promise.all([
           api<MatchDetail>(MATCH, { signal }),
           api<ChatMessage[]>(`${MATCH}/chat`, { signal }),
           api<LeaderboardRow[]>(`${MATCH}/leaderboard`, { signal }),
+          api<{ summary: InningsSummary | null }>(`${MATCH}/summary`, { signal }),
         ])
         const since = Math.max(0, match.lastSeq - FEED_SIZE)
         const { balls } = await api<{ balls: Ball[] }>(`${MATCH}/balls?since=${since}`, { signal })
         const feed = balls.filter((b) => b.seq <= match.lastSeq).reverse()
-        dispatch({ type: 'loaded', state: { match, feed, chat, leaderboard } })
+        dispatch({ type: 'loaded', state: { match, feed, chat, leaderboard, summary } })
+        setSavedAt(null)
         lastSeq = match.lastSeq
         connect()
       } catch (err) {
-        if (!signal.aborted) setError(messageOf(err))
+        if (signal.aborted) return
+        const saved = loadSaved()
+        const unreachable = err instanceof ApiError && (err.status === 0 || err.status >= 500)
+        if (!saved || !unreachable) return setError(messageOf(err))
+        dispatch({ type: 'loaded', state: saved.state })
+        setSavedAt(saved.savedAt)
+        setConnection('offline')
+        timer = window.setTimeout(load, 10_000)
       }
     }
 
     // Do not sit out the backoff once the phone is back online
     const online = () => {
-      if (ws?.readyState !== WebSocket.CLOSED) return
+      if (ws && ws.readyState !== WebSocket.CLOSED) return
       clearTimeout(timer)
-      connect()
+      if (ws) connect()
+      else void load()
     }
     window.addEventListener('online', online)
     void load()
@@ -126,5 +149,5 @@ export function useMatch() {
     setError(null)
     setAttempt((n) => n + 1)
   }
-  return { state, connection, error, retry, dispatch }
+  return { state, connection, error, savedAt, retry, dispatch }
 }

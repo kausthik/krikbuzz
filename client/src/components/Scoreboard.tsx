@@ -1,8 +1,9 @@
+import type { ReactNode } from 'react'
 import type { Ball, MatchDetail } from '../../../shared/types'
 import { getChase } from '../../../server/src/scoring/scorecard'
 import { color, symbol } from '../ball'
 
-export function Scoreboard({ match, feed }: { match: MatchDetail; feed: Ball[] }) {
+export function Scoreboard({ match, feed, children }: { match: MatchDetail; feed: Ball[]; children?: ReactNode }) {
   const { innings } = match.scorecard
   const now = innings.at(-1)
   if (!now) {
@@ -85,6 +86,7 @@ export function Scoreboard({ match, feed }: { match: MatchDetail; feed: Ball[] }
           </div>
         )}
       </dl>
+      {children}
     </section>
   )
 }
