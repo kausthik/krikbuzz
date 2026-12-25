@@ -46,3 +46,17 @@ For a few seconds two servers run. Only the one holding the Postgres lock bowls.
 
 **What breaks first at 100,000 fans?**
 The single WebSocket hub, then the rush of reconnects hitting the database.
+
+## 25 Dec: the bonus features
+
+**How does the app open with no internet?**
+A service worker (`client/public/sw.js`) keeps a copy of the app's files. The page saves the last score in the browser. With no server, it shows that score and the time it was saved, then goes live again by itself.
+
+**How do wicket alerts work?**
+The browser gives us a private address at its own push service. We store it for an hour. When a wicket is saved, the server sends a short message to that address, and the service worker shows it, even with the tab closed.
+
+**What does Redis add?**
+A second server. Each server tells its own fans first, then passes the message on through Redis. If Redis dies, balls still arrive through the database, but chat does not cross between servers.
+
+**How is the innings summary always 3 highlights?**
+The AI's reply is rejected unless it has exactly 3, all different, and every number is one of ours. Otherwise we use a template with the top scorer, the best bowler and the biggest over. The database also refuses anything but 3.

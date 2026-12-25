@@ -31,6 +31,8 @@ npm run dev               # the app, on the address Vite prints
 | `JWT_SECRET` | Long random string |
 | `GROQ_API_KEY`, `GROQ_MODEL` | Optional. Without them the app uses its built-in fallbacks |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Used only by `npm run seed` |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | Optional, for wicket alerts. Make a pair with `npx web-push generate-vapid-keys`. Without them the button is hidden |
+| `REDIS_URL` | Optional, only for running more than one server |
 | `PORT` | Defaults to 3020. Render sets it by itself |
 
 ## Tests
@@ -69,7 +71,11 @@ Run `npm run seed` once from your own computer with the production `DATABASE_URL
 | Mobile UI with loading, empty and error states | Done |
 | 50-client load test | Passed locally: slowest ball 11 ms. Live link pending |
 | Deploy | Pending |
-| Bonus: voice, offline PWA, push notifications | Not started |
+| Bonus: voice "Ask the match" | Done. Tested with a simulated microphone; needs Chrome, Edge or Safari |
+| Bonus: installable app with an offline scorecard | Done |
+| Bonus: wicket push notifications | Done. Tested with a real push in desktop Chrome |
+| G1: two servers sharing Redis | Done. Tested locally with two servers, including a Redis outage |
+| G2: innings summary with exactly 3 highlights | Done. AI path tested only with a fake Groq |
 
 ## Our decisions
 
@@ -79,10 +85,10 @@ Things the brief leaves open, and what we chose.
 - Login is needed for predictions, chat, ask and simulate. Everything else is public, including the WebSocket.
 - Status codes: 201 created, 400 invalid input, 401 no or bad token, 403 wrong role, 404 unknown match, 409 locked or duplicate, 422 blocked by moderation, 429 rate limit.
 - `GET /api/matches` and `/leaderboard` return plain arrays.
-- Extra endpoints: `GET /api/matches/:id` (scorecard and `lastSeq`), `GET /api/matches/:id/chat` (last 50 messages), `GET /api/matches/:id/predictions` (your own, this match).
+- Extra endpoints: `GET /api/matches/:id` (scorecard and `lastSeq`), `GET /api/matches/:id/chat` (last 50 messages), `GET /api/matches/:id/predictions` (your own, this match), `GET /api/matches/:id/summary` (latest finished innings), `GET` and `POST /api/matches/:id/push` (wicket alerts).
 - `simulate` takes an optional `{ "count": 1-36 }` and bowls that many balls immediately.
 - A WebSocket without `since` gets live balls only. `since=0` gets the full history.
-- Only balls have `"type": "ball"`. Other messages are `commentary`, `chat` and `leaderboard`.
+- Only balls have `"type": "ball"`. Other messages are `commentary`, `chat`, `leaderboard` and `summary`.
 - An "ask" refusal is HTTP 200 with an `answer`.
 
 **Cricket**
@@ -93,6 +99,12 @@ Things the brief leaves open, and what we chose.
 **Limits**
 - Chat: 5 messages in any 10 seconds. Ask: 10 a minute. Login: 20 tries a minute per email.
 - The word list runs before the LLM, so clear abuse is blocked instantly and without using quota. The LLM then judges the rest. If it fails, the word list's answer stands, so subtle abuse could pass while Groq is down.
+
+**Bonus features**
+- Voice uses the browser's own speech recognition, so it costs nothing. The button is hidden where the browser has none.
+- Offline mode shows the last score this device saw, with its time. On iPhone, push works only after adding the app to the home screen.
+- Wicket alerts need a login and stop after an hour, because the demo match never ends. A new alert replaces the last one.
+- The server sends alerts only to the known push services of Chrome, Firefox, Safari and Edge, so nobody can point it at another address.
 
 **Groq's free quota**
 - The match bowls 24 balls a minute, too many for one LLM call each. Every scripted ball gets its AI line once, is saved in `commentary_cache`, and is reused on every repeat.
@@ -113,3 +125,4 @@ Things the brief leaves open, and what we chose.
 | 2026-12-23 | Whether to split frontend and backend, and how Express can serve the React app | Agreed on separate folders and one deploy; wrote the decisions above |
 | 2026-12-23 | Server setup commands, tsconfig build settings, `.env.example` | Wrote the health route myself; AI added build/dev/start scripts and checked it with curl |
 | 2026-12-25 | Build the rest of the app end to end from my written spec (`CLAUDE.md`) | AI wrote the server, client, tests and docs. It ran the tests, a 50-client load test and a browser check locally |
+| 2026-12-25 | Build the bonus features: voice, offline app, wicket alerts, Redis for two servers, innings summary | AI wrote and tested them, including two servers with Redis stopped and a real push alert |

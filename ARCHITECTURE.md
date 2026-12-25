@@ -1,6 +1,6 @@
 # Architecture
 
-One Node process does everything: it serves the React app, the API and the WebSocket, and it bowls the balls. Postgres is the only store.
+One Node process does everything: it serves the React app, the API and the WebSocket, and it bowls the balls. Postgres is the only store. Redis is optional and only connects several servers.
 
 ```mermaid
 flowchart LR
@@ -49,6 +49,8 @@ erDiagram
 | `predictions` | `(user_id, match_id, cycle, innings, over)` | `points` is null until the over ends |
 | `chat_messages` | `id` | |
 | `commentary_cache` | `(match_id, script_index)` | one line per scripted ball |
+| `innings_summaries` | `(match_id, innings)` | exactly 3 highlights, checked by the database |
+| `push_subscriptions` | `endpoint` | expires after an hour |
 
 `cycle` goes up each time the demo match repeats. Without it, a fan could predict each over only once, ever.
 
@@ -80,16 +82,22 @@ One transaction takes a share lock on the match row, checks that the over has no
 
 What this does not catch: a real number attached to the wrong player. The number is genuine, but the sentence can still be wrong.
 
+### Two servers (optional, with `REDIS_URL`)
+Each server sends a message to its own fans first, then publishes it to Redis for the other servers. So a Redis outage never affects a server's own fans. Balls also reach the other server through the database within about half a second, so no ball depends on Redis; chat between servers does. The rate limits move to Redis too, so a fan cannot double their limit by switching servers. There is still one simulator, chosen by the Postgres lock.
+
+### Offline and alerts
+A service worker keeps the app's files. The page saves the latest match state in the browser, and shows it with its time when the server cannot be reached. A wicket alert goes out after the ball is saved and broadcast, so a slow push service cannot delay a ball.
+
 ## Trade-offs
 
 - **Not Next.js.** We need one long-running process for the WebSocket hub and the simulator. Serverless functions do not stay alive.
 - **`ws`, not Socket.IO.** The tests use a plain WebSocket, and Socket.IO has its own protocol.
-- **One process.** It is simple and has one URL. The hub and the rate limits live in its memory, so a second server would need Redis.
-- **Two servers during a deploy.** A Postgres advisory lock lets only one bowl. The other reads new balls from the database twice a second and passes them on. Chat is not passed between the two during those seconds.
+- **One process by default.** It is simple and has one URL. More servers need Redis, described above.
+- **Two servers during a deploy.** A Postgres advisory lock lets only one bowl. The other reads new balls from the database twice a second and passes them on. Without Redis, chat is not passed between the two during those seconds.
 - **Every ball is kept.** The contract promises every ball after `since`, so nothing is deleted. History is read in pages of 1,000 to keep memory flat.
 - **The JWT holds only the user id.** The role is read from the database on each request, so it is always current. That costs one small query.
 
 ## What breaks first at 100,000 fans
 
-1. **The single hub.** One process cannot hold and write to that many sockets. Fix: several hub servers fed by Redis pub/sub, still with one simulator.
+1. **The single hub.** One process cannot hold and write to that many sockets. The start of the fix is built: several hub servers fed by Redis pub/sub, still with one simulator. It has been tested with two servers, not at that scale.
 2. **The rush of reconnects.** If a server restarts, every fan asks Postgres for missed balls at once. Clients already wait a random time before retrying. The next fix is keeping the last few hundred balls in memory, so most reconnects never reach the database.
