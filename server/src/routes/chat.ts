@@ -18,7 +18,7 @@ chatRoutes.get("/:id/chat", loadMatch, async (_req, res) => {
 chatRoutes.post("/:id/chat", requireUser, loadMatch, async (req, res) => {
   const { user, match } = res.locals;
   const { text } = chatSchema.parse(req.body);
-  rateLimit(`chat:${user.id}`, 5, 10_000);
+  await rateLimit(`chat:${user.id}`, 5, 10_000);
   if (await isAbusive(text)) throw new HttpError(422, "Message blocked. Please keep the chat friendly.");
 
   const { rows } = await pool.query<Pick<ChatMessage, "id" | "createdAt">>(

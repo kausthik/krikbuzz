@@ -1,6 +1,7 @@
 import { createApp } from "./app.js";
 import { pool } from "./db/pool.js";
 import { migrate } from "./db/schema.js";
+import { closeRedis } from "./redis.js";
 import { startSimulator } from "./simulator/loop.js";
 
 await migrate();
@@ -15,6 +16,7 @@ async function shutdown() {
   await stopSimulator(); // first, so the next server can start bowling
   closeHub();
   server.close(async () => {
+    closeRedis();
     await pool.end();
     process.exit(0);
   });

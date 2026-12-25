@@ -5,6 +5,7 @@ import type { Match, User } from "../../shared/types.js";
 import { pool } from "./db/pool.js";
 import { getMatch } from "./db/queries.js";
 import { required } from "./env.js";
+import { takeSlot } from "./redis.js";
 
 declare module "express-serve-static-core" {
   interface Locals {
@@ -56,8 +57,11 @@ export const loadMatch: RequestHandler<{ id: string }> = async (req, res, next) 
 const hits = new Map<string, number[]>();
 
 /** Sliding window: throws 429 when `key` was already used `max` times in the last `windowMs`. */
-export function rateLimit(key: string, max: number, windowMs: number) {
-  // shortcut: kept in this process's memory, move to Redis when there is more than one server
+export async function rateLimit(key: string, max: number, windowMs: number) {
+  const shared = await takeSlot(key, max, windowMs);
+  if (shared === true) return;
+  if (shared === false) throw new HttpError(429, "Too many requests. Please slow down.");
+  // No Redis: count in this process's memory, which is right as long as there is one server
   const now = Date.now();
   const recent = (hits.get(key) ?? []).filter((time) => time > now - windowMs);
   if (recent.length >= max) throw new HttpError(429, "Too many requests. Please slow down.");

@@ -3,6 +3,7 @@ import { type WebSocket, WebSocketServer } from "ws";
 import type { Ball, ServerMessage } from "../../../shared/types.js";
 import { getBallsSince, getLastSeq, getMatch } from "../db/queries.js";
 import { sinceSchema } from "../http.js";
+import { publish, subscribe } from "../redis.js";
 
 interface Client {
   ws: WebSocket;
@@ -25,24 +26,39 @@ function send(client: Client, data: string) {
   client.ws.send(data);
 }
 
+// Our own fans get each message directly, so they never depend on Redis being up
+
 export function publishBall(matchId: string, ball: Ball) {
   const data = JSON.stringify(ball); // once, not once per client
-  for (const client of clients) {
-    if (client.matchId !== matchId) continue;
-    if (!client.live) {
-      client.held.push({ seq: ball.seq, data });
-    } else if (ball.seq === client.lastSeq + 1) {
-      client.lastSeq = ball.seq;
-      send(client, data);
-    } else if (ball.seq > client.lastSeq) {
-      void catchUp(client); // another server bowled in between: fill the gap from the database
-    }
-  }
+  deliverBall(matchId, ball.seq, data);
+  publish({ matchId, seq: ball.seq, data });
 }
+
+/** For a ball another server saved: tell our own fans only. */
+export const relayBall = (matchId: string, ball: Ball) => deliverBall(matchId, ball.seq, JSON.stringify(ball));
 
 export function broadcast(matchId: string, message: Exclude<ServerMessage, Ball>) {
   const data = JSON.stringify(message);
+  deliver(matchId, data);
+  publish({ matchId, seq: null, data });
+}
+
+function deliver(matchId: string, data: string) {
   for (const client of clients) if (client.matchId === matchId) send(client, data);
+}
+
+function deliverBall(matchId: string, seq: number, data: string) {
+  for (const client of clients) {
+    if (client.matchId !== matchId) continue;
+    if (!client.live) {
+      client.held.push({ seq, data });
+    } else if (seq === client.lastSeq + 1) {
+      client.lastSeq = seq;
+      send(client, data);
+    } else if (seq > client.lastSeq) {
+      void catchUp(client); // another server bowled in between: fill the gap from the database
+    }
+  }
 }
 
 /** Sends every stored ball after client.lastSeq, then the held ones, then goes live. */
@@ -89,6 +105,7 @@ async function join(ws: WebSocket, matchId: string, since: number | undefined) {
 
 export function attachHub(server: Server) {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 });
+  subscribe(({ matchId, seq, data }) => (seq === null ? deliver(matchId, data) : deliverBall(matchId, seq, data)));
 
   server.on("upgrade", async (req, socket, head) => {
     const onError = () => socket.destroy();

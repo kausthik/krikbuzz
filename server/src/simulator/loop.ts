@@ -1,7 +1,7 @@
 import pg from "pg";
 import { getBallsSince, getLastSeq } from "../db/queries.js";
 import { required } from "../env.js";
-import { publishBall } from "../ws/hub.js";
+import { relayBall } from "../ws/hub.js";
 import { bowl } from "./bowl.js";
 
 const BALL_EVERY_MS = 2500;
@@ -45,7 +45,7 @@ export function startSimulator(matchId: string) {
   async function follow() {
     seen ??= await getLastSeq(matchId);
     for await (const page of getBallsSince(matchId, seen)) {
-      for (const ball of page) publishBall(matchId, ball);
+      for (const ball of page) relayBall(matchId, ball);
       seen = page.at(-1)!.seq;
     }
   }

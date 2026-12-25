@@ -35,7 +35,7 @@ authRoutes.post("/signup", async (req, res) => {
 
 authRoutes.post("/login", async (req, res) => {
   const { email, password } = loginSchema.parse(req.body);
-  rateLimit(`login:${email}`, 20, 60_000);
+  await rateLimit(`login:${email}`, 20, 60_000);
   const { rows: [row] } = await pool.query<User & { password_hash: string }>(
     "select id, email, name, role, password_hash from users where email = $1",
     [email],
