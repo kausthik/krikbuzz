@@ -1,15 +1,23 @@
-import express from "express";
+import { createApp } from "./app.js";
+import { pool } from "./db/pool.js";
+import { migrate } from "./db/schema.js";
+import { startSimulator } from "./simulator/loop.js";
 
-const app = express();
-app.use(express.json());
+await migrate();
 
-app.get("/api/health", (req, res)=>{
-    res.json({
-        status: "ok"
-    })
-})
-
+const { server, closeHub } = createApp();
 const port = Number(process.env.PORT) || 3020;
-app.listen(port, () => {
-  console.log(`Server listening on port ${port}`);
-});
+server.listen(port, () => console.log(`Server listening on port ${port}`));
+const stopSimulator = startSimulator("demo");
+
+async function shutdown() {
+  setTimeout(() => process.exit(1), 8000).unref(); // do not hang a deploy on a stuck connection
+  await stopSimulator(); // first, so the next server can start bowling
+  closeHub();
+  server.close(async () => {
+    await pool.end();
+    process.exit(0);
+  });
+}
+process.once("SIGTERM", shutdown);
+process.once("SIGINT", shutdown);
