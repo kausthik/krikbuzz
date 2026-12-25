@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { z } from "zod";
 import type { Ball, MatchDetail } from "../../../shared/types.js";
-import { getBallsSince, getCurrentCycleBalls, getMatches } from "../db/queries.js";
+import { getBallsSince, getCycleBalls, getMatches } from "../db/queries.js";
 import { loadMatch, requireAdmin, requireUser, sinceSchema } from "../http.js";
 import { computeScorecard } from "../scoring/scorecard.js";
 import { bowl } from "../simulator/bowl.js";
@@ -14,7 +14,7 @@ matchRoutes.get("/", async (_req, res) => {
 
 matchRoutes.get("/:id", loadMatch, async (_req, res) => {
   const { match } = res.locals;
-  const balls = await getCurrentCycleBalls(match.id);
+  const balls = await getCycleBalls(match.id);
   const detail: MatchDetail = { ...match, scorecard: computeScorecard(balls), lastSeq: balls.at(-1)?.seq ?? 0 };
   res.json(detail);
 });

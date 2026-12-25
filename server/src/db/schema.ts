@@ -66,6 +66,24 @@ create table if not exists commentary_cache (
   source       text not null check (source in ('ai', 'template')),
   primary key (match_id, script_index)
 );
+
+create table if not exists innings_summaries (
+  match_id    text not null references matches (id),
+  innings     int not null,
+  highlights  text[] not null check (cardinality(highlights) = 3),
+  source      text not null check (source in ('ai', 'template')),
+  finished_at timestamptz not null default clock_timestamp(),
+  primary key (match_id, innings)
+);
+
+create table if not exists push_subscriptions (
+  endpoint   text primary key,
+  match_id   text not null references matches (id),
+  user_id    int not null references users (id),
+  p256dh     text not null,
+  auth       text not null,
+  expires_at timestamptz not null
+);
 `;
 
 /** Safe to run on every start. The lock stops two servers creating tables at the same time. */

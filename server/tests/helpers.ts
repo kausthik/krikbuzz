@@ -9,7 +9,7 @@ export async function startApp() {
   const { rows: [db] } = await pool.query("select current_database() as name");
   if (!db.name.includes("test")) throw new Error(`Refusing to clear database "${db.name}": its name must contain "test"`);
   await migrate();
-  await pool.query("truncate users, balls, predictions, chat_messages, commentary_cache restart identity");
+  await pool.query("truncate users, balls, predictions, chat_messages, commentary_cache, innings_summaries, push_subscriptions restart identity");
 
   const { server, closeHub } = createApp();
   await new Promise<void>((resolve) => server.listen(0, resolve));

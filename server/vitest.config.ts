@@ -1,6 +1,8 @@
+import { generateVAPIDKeys } from "web-push";
 import { defineConfig } from "vitest/config";
 
 const url = process.env.TEST_DATABASE_URL ?? "postgresql://localhost:5432/krikbuzz_test";
+const vapid = generateVAPIDKeys();
 
 export default defineConfig({
   test: {
@@ -10,6 +12,9 @@ export default defineConfig({
       DATABASE_URL_DIRECT: url,
       JWT_SECRET: "test-secret",
       GROQ_API_KEY: "",
+      REDIS_URL: "",
+      VAPID_PUBLIC_KEY: vapid.publicKey,
+      VAPID_PRIVATE_KEY: vapid.privateKey,
       ADMIN_EMAIL: "admin@test.local",
       ADMIN_PASSWORD: "admin-password",
     },

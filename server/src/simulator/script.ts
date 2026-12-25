@@ -69,6 +69,8 @@ function buildInnings(innings: 1 | 2): ScriptBall[] {
 
 export const SCRIPT: ScriptBall[] = [...buildInnings(1), ...buildInnings(2)];
 
+export const endsInnings = (index: number) => SCRIPT[index + 1]?.innings !== SCRIPT[index]!.innings;
+
 /** True when no more balls follow in this over, including when the innings stops part-way. */
 export function endsOver(index: number): boolean {
   const ball = SCRIPT[index]!, next = SCRIPT[index + 1];

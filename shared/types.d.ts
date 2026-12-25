@@ -95,8 +95,16 @@ export interface ChatMessage {
   createdAt: string;
 }
 
+export interface InningsSummary {
+  innings: number;
+  team: string;
+  highlights: [string, string, string];
+  source: "ai" | "template";
+}
+
 export type ServerMessage =
   | Ball
   | { type: "commentary"; seq: number; text: string; source: "ai" | "template" }
   | ({ type: "chat" } & ChatMessage)
+  | ({ type: "summary" } & InningsSummary)
   | { type: "leaderboard"; leaderboard: LeaderboardRow[] };

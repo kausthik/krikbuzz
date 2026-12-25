@@ -34,13 +34,14 @@ export async function getLastSeq(matchId: string): Promise<number> {
   return rows[0]!.seq;
 }
 
-export async function getCurrentCycleBalls(matchId: string): Promise<Ball[]> {
+/** Balls of one run of the match: the current one unless `cycle` is given. */
+export async function getCycleBalls(matchId: string, cycle?: number): Promise<Ball[]> {
   const { rows } = await pool.query<Ball>(
     `select ${BALL_COLUMNS} from balls b
      where b.match_id = $1
-       and b.cycle = (select cycle from balls where match_id = $1 order by seq desc limit 1)
+       and b.cycle = coalesce($2, (select cycle from balls where match_id = $1 order by seq desc limit 1))
      order by b.seq`,
-    [matchId],
+    [matchId, cycle ?? null],
   );
   return rows;
 }

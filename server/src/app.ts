@@ -5,6 +5,7 @@ import { handleError, HttpError } from "./http.js";
 import { askRoutes } from "./routes/ask.js";
 import { authRoutes } from "./routes/auth.js";
 import { chatRoutes } from "./routes/chat.js";
+import { extraRoutes } from "./routes/extras.js";
 import { matchRoutes } from "./routes/matches.js";
 import { predictionRoutes } from "./routes/predictions.js";
 import { attachHub } from "./ws/hub.js";
@@ -21,7 +22,7 @@ export function createApp() {
     res.json({ status: "ok" });
   });
   app.use("/api/auth", authRoutes);
-  app.use("/api/matches", matchRoutes, predictionRoutes, chatRoutes, askRoutes);
+  app.use("/api/matches", matchRoutes, predictionRoutes, chatRoutes, askRoutes, extraRoutes);
   app.use("/api", () => {
     throw new HttpError(404, "Not found");
   });

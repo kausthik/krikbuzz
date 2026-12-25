@@ -1,10 +1,12 @@
-import type { Ball } from "../../../shared/types.js";
+import type { Ball, Match } from "../../../shared/types.js";
 import { publishCommentary } from "../ai/commentary.js";
+import { publishSummary } from "../ai/summary.js";
 import { transaction } from "../db/pool.js";
 import { BALL_COLUMNS, getLeaderboard } from "../db/queries.js";
+import { pushWicket } from "../push.js";
 import { BUCKETS, bucketFor, overRuns, pointsFor } from "../scoring/predictions.js";
 import { broadcast, publishBall } from "../ws/hub.js";
-import { endsOver, SCRIPT } from "./script.js";
+import { endsInnings, endsOver, SCRIPT } from "./script.js";
 
 let queue: Promise<unknown> = Promise.resolve();
 
@@ -16,10 +18,13 @@ export function bowl(matchId: string): Promise<Ball> {
 }
 
 async function bowlNext(matchId: string): Promise<Ball> {
-  const { ball, index } = await transaction(async (db) => {
+  const { match, ball, index, cycle } = await transaction(async (db) => {
     // Predictions take a share lock on this row, so none can slip in while a ball is being saved.
     // It also keeps seq free of gaps and duplicates if two servers ever bowl at once.
-    await db.query("select 1 from matches where id = $1 for update", [matchId]);
+    const { rows: [match] } = await db.query<Match>(
+      "select id, name, teams, status from matches where id = $1 for update",
+      [matchId],
+    );
     const { rows: [last] } = await db.query<{ seq: number; cycle: number; script_index: number }>(
       "select seq, cycle, script_index from balls where match_id = $1 order by seq desc limit 1",
       [matchId],
@@ -54,7 +59,7 @@ async function bowlNext(matchId: string): Promise<Ball> {
         [...over, BUCKETS, BUCKETS.map((bucket) => pointsFor(bucket, actual))],
       );
     }
-    return { ball: ball!, index };
+    return { match: match!, ball: ball!, index, cycle };
   });
 
   // Saved first, then broadcast. Nothing below may delay or fail the ball.
@@ -65,5 +70,9 @@ async function bowlNext(matchId: string): Promise<Ball> {
       .then((leaderboard) => broadcast(matchId, { type: "leaderboard", leaderboard }))
       .catch((err) => console.error("Leaderboard broadcast failed:", err));
   }
+  if (endsInnings(index)) {
+    publishSummary(match, cycle, ball.innings).catch((err) => console.error("Summary failed:", err));
+  }
+  if (ball.wicket) pushWicket(match, cycle, ball).catch((err) => console.error("Wicket alerts failed:", err));
   return ball;
 }
