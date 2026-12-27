@@ -2,9 +2,9 @@
 
 A real-time, mobile-first cricket match centre with AI: a live scoreboard, ball-by-ball feed, over predictions with a leaderboard, moderated fan chat, and questions answered from the match data.
 
-**Live link:** _to be added after the first deploy_
+**Live link:** https://krikbuzz-2-p60x.onrender.com
 
-**Test logins:** _to be added after the first deploy (demo-only accounts)_
+**Test login (demo only):** `fan@krikbuzz.demo` / `krikbuzz-fan`
 
 How it works inside: [ARCHITECTURE.md](ARCHITECTURE.md).
 
@@ -66,16 +66,18 @@ Run `npm run seed` once from your own computer with the production `DATABASE_URL
 | Ball simulator, matches, balls and scorecard | Done |
 | WebSocket feed with replay after a reconnect | Done |
 | Predictions, over lock, scoring, live leaderboard | Done |
-| Chat with rate limit and moderation | Done. LLM check not yet tried with a real Groq key |
-| AI commentary and "Ask the match" | Done. Fallbacks tested; LLM path tested only with a fake Groq |
+| Chat with rate limit and moderation | Done |
+| AI commentary and "Ask the match" | Done |
 | Mobile UI with loading, empty and error states | Done |
-| 50-client load test | Passed locally: slowest ball 11 ms. Live link pending |
-| Deploy | Pending |
+| 50-client load test | All 50 fans got every ball, except one still missing its copy of one ball when a run ended. See the note below |
+| Deploy | Done: Render and Neon, both in Singapore |
 | Bonus: voice "Ask the match" | Done. Tested with a simulated microphone; needs Chrome, Edge or Safari |
 | Bonus: installable app with an offline scorecard | Done |
 | Bonus: wicket push notifications | Done. Tested with a real push in desktop Chrome |
 | G1: two servers sharing Redis | Done. Tested locally with two servers, including a Redis outage |
 | G2: innings summary with exactly 3 highlights | Done. AI path tested only with a fake Groq |
+
+**Load test on the live link (27 Dec, 50 fans, home internet in India).** In a 75-second run most balls reached all 50 fans within 0.1 to 0.3 seconds, and the slowest took 1.1 seconds. On a bad connection some runs were slower, up to several seconds, so the script reported FAIL. We timed Google and Cloudflare from the same computer at the same moments, and they slowed down just as much, which points to the connection and not the server. On one computer, with no internet in between, the slowest ball took 11 ms.
 
 ## Our decisions
 
@@ -126,3 +128,4 @@ Things the brief leaves open, and what we chose.
 | 2026-12-23 | Server setup commands, tsconfig build settings, `.env.example` | Wrote the health route myself; AI added build/dev/start scripts and checked it with curl |
 | 2026-12-25 | Build the rest of the app end to end from my written spec (`CLAUDE.md`) | AI wrote the server, client, tests and docs. It ran the tests, a 50-client load test and a browser check locally |
 | 2026-12-25 | Build the bonus features: voice, offline app, wicket alerts, Redis for two servers, innings summary | AI wrote and tested them, including two servers with Redis stopped and a real push alert |
+| 2026-12-27 | Test the live deploy and find out why some balls looked late | AI corrected the load script for clock differences, compared our delays with unrelated sites, and checked the live app in a browser |
