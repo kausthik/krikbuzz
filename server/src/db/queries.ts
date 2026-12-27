@@ -7,22 +7,64 @@ export const BALL_COLUMNS = `'ball' as type, b.seq, b.innings, b.over, b.ball, b
 
 const PAGE = 1000;
 
+/** One stored ball, ready to send. */
+export interface BallJson {
+  seq: number;
+  json: string;
+}
+
+// Old balls never change, so full pages are built once and shared by everyone who asks for history.
+// About 0.5 MB a page with its WebSocket form, so this stays near 50 MB.
+// The running query is stored, not just its result, so fans who ask together share one query.
+const pages = new Map<string, Promise<BallJson[]>>();
+const MAX_PAGES = 100;
+
+async function readPage(matchId: string, seq: number): Promise<BallJson[]> {
+  const { rows } = await pool.query<Ball>(
+    `select ${BALL_COLUMNS}, c.text as commentary
+     from balls b left join commentary_cache c using (match_id, script_index)
+     where b.match_id = $1 and b.seq > $2 order by b.seq limit ${PAGE}`,
+    [matchId, seq],
+  );
+  return rows.map((ball) => ({ seq: ball.seq, json: JSON.stringify(ball) }));
+}
+
+async function getPage(matchId: string, seq: number): Promise<BallJson[]> {
+  // Only pages on a fixed grid are shared: a fan's own `since` is unlikely to be asked for twice
+  if (seq % PAGE !== 0) return readPage(matchId, seq);
+  const key = `${matchId}:${seq}`;
+  const shared = pages.get(key);
+  if (shared) {
+    const page = await shared;
+    // A page that is not full may be missing a ball saved since that query began, so read it again
+    return page.length === PAGE ? page : readPage(matchId, seq);
+  }
+  const reading = readPage(matchId, seq);
+  if (pages.size < MAX_PAGES) pages.set(key, reading);
+  try {
+    const page = await reading;
+    if (page.length < PAGE) pages.delete(key);
+    return page;
+  } catch (err) {
+    pages.delete(key);
+    throw err;
+  }
+}
+
 /**
  * Every ball with a seq greater than `seq`, in order. HTTP and WebSocket both use this.
  * It yields pages because the demo never stops: after a few days the full history is
  * too big to hold in memory at once.
  */
-export async function* getBallsSince(matchId: string, seq: number): AsyncGenerator<Ball[]> {
+export async function* getBallsSince(matchId: string, seq: number): AsyncGenerator<BallJson[]> {
   while (true) {
-    const { rows } = await pool.query<Ball>(
-      `select ${BALL_COLUMNS}, c.text as commentary
-       from balls b left join commentary_cache c using (match_id, script_index)
-       where b.match_id = $1 and b.seq > $2 order by b.seq limit ${PAGE}`,
-      [matchId, seq],
-    );
-    if (rows.length) yield rows;
-    if (rows.length < PAGE) return;
-    seq = rows.at(-1)!.seq;
+    // The first page can start anywhere; cut it at the grid so the following ones can be shared
+    const end = seq - (seq % PAGE) + PAGE;
+    let page = await getPage(matchId, seq);
+    if (seq % PAGE !== 0) page = page.filter((ball) => ball.seq <= end);
+    if (page.length) yield page;
+    if ((page.at(-1)?.seq ?? seq) < end) return;
+    seq = end;
   }
 }
 

@@ -1,12 +1,14 @@
 import type { Server } from "node:http";
+import type { Duplex } from "node:stream";
 import { type WebSocket, WebSocketServer } from "ws";
 import type { Ball, ServerMessage } from "../../../shared/types.js";
-import { getBallsSince, getLastSeq, getMatch } from "../db/queries.js";
+import { type BallJson, getBallsSince, getLastSeq, getMatch } from "../db/queries.js";
 import { sinceSchema } from "../http.js";
 import { publish, subscribe } from "../redis.js";
 
 interface Client {
   ws: WebSocket;
+  socket: Duplex;
   matchId: string;
   lastSeq: number;
   /** False while missed balls are being sent; new balls wait in `held`. */
@@ -35,7 +37,7 @@ export function publishBall(matchId: string, ball: Ball) {
 }
 
 /** For a ball another server saved: tell our own fans only. */
-export const relayBall = (matchId: string, ball: Ball) => deliverBall(matchId, ball.seq, JSON.stringify(ball));
+export const relayBall = (matchId: string, ball: BallJson) => deliverBall(matchId, ball.seq, ball.json);
 
 export function broadcast(matchId: string, message: Exclude<ServerMessage, Ball>) {
   const data = JSON.stringify(message);
@@ -61,15 +63,39 @@ function deliverBall(matchId: string, seq: number, data: string) {
   }
 }
 
+const frames = new WeakMap<BallJson[], Buffer>();
+
+/**
+ * A page of balls as ready-made WebSocket text messages. A server's messages are the same bytes for
+ * every client, so 50 fans asking for the same history share one buffer instead of building 50.
+ * This is safe next to ws.send() because compression is off, so ws always writes whole messages.
+ */
+function framesFor(page: BallJson[]): Buffer {
+  let buffer = frames.get(page);
+  if (!buffer) {
+    buffer = Buffer.concat(page.flatMap(({ json }) => {
+      const body = Buffer.from(json);
+      // 0x81 = a complete text message; then its length, in 1 byte or (after 126) in 2
+      const header = body.length < 126
+        ? Buffer.from([0x81, body.length])
+        : Buffer.from([0x81, 126, body.length >> 8, body.length & 255]);
+      return [header, body];
+    }));
+    frames.set(page, buffer);
+  }
+  return buffer;
+}
+
 /** Sends every stored ball after client.lastSeq, then the held ones, then goes live. */
 async function catchUp(client: Client) {
   client.live = false;
   try {
     for await (const page of getBallsSince(client.matchId, client.lastSeq)) {
       // Wait for each page to leave, so a long history cannot pile up in memory
-      await Promise.all(page.map((ball) => new Promise<void>((resolve, reject) =>
-        client.ws.send(JSON.stringify(ball), (err) => (err ? reject(err) : resolve())),
-      )));
+      await new Promise<void>((resolve, reject) => {
+        if (client.ws.readyState !== client.ws.OPEN) return reject(new Error("Fan left"));
+        client.socket.write(framesFor(page), (err) => (err ? reject(err) : resolve()));
+      });
       client.lastSeq = page.at(-1)!.seq;
     }
     // No await from here on, so no ball can arrive between the last held one and going live
@@ -86,8 +112,8 @@ async function catchUp(client: Client) {
   }
 }
 
-async function join(ws: WebSocket, matchId: string, since: number | undefined) {
-  const client: Client = { ws, matchId, lastSeq: 0, live: false, held: [], alive: true };
+async function join(ws: WebSocket, socket: Duplex, matchId: string, since: number | undefined) {
+  const client: Client = { ws, socket, matchId, lastSeq: 0, live: false, held: [], alive: true };
   ws.on("pong", () => (client.alive = true));
   ws.on("error", () => ws.terminate());
   ws.on("close", () => clients.delete(client));
@@ -104,7 +130,7 @@ async function join(ws: WebSocket, matchId: string, since: number | undefined) {
 }
 
 export function attachHub(server: Server) {
-  const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 });
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 1024, perMessageDeflate: false });
   subscribe(({ matchId, seq, data }) => (seq === null ? deliver(matchId, data) : deliverBall(matchId, seq, data)));
 
   server.on("upgrade", async (req, socket, head) => {
@@ -119,7 +145,7 @@ export function attachHub(server: Server) {
       const match = await getMatch(url.searchParams.get("matchId") ?? "");
       if (!match) return refuse("404 Not Found");
       socket.off("error", onError);
-      wss.handleUpgrade(req, socket, head, (ws) => void join(ws, match.id, since.data));
+      wss.handleUpgrade(req, socket, head, (ws) => void join(ws, socket, match.id, since.data));
     } catch (err) {
       console.error("WebSocket upgrade failed:", err);
       refuse("500 Internal Server Error");

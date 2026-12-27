@@ -94,7 +94,7 @@ A service worker keeps the app's files. The page saves the latest match state in
 - **`ws`, not Socket.IO.** The tests use a plain WebSocket, and Socket.IO has its own protocol.
 - **One process by default.** It is simple and has one URL. More servers need Redis, described above.
 - **Two servers during a deploy.** A Postgres advisory lock lets only one bowl. The other reads new balls from the database twice a second and passes them on. Without Redis, chat is not passed between the two during those seconds.
-- **Every ball is kept.** The contract promises every ball after `since`, so nothing is deleted. History is read in pages of 1,000 to keep memory flat.
+- **Every ball is kept.** The contract promises every ball after `since`, so nothing is deleted. History is read in pages of 1,000. Full pages never change, so each is read and built once, then the same block is sent to every fan who asks. With a day of balls (about 34,700), 50 full replays at once went from 16.7 to 0.7 seconds of CPU.
 - **The JWT holds only the user id.** The role is read from the database on each request, so it is always current. That costs one small query.
 
 ## What breaks first at 100,000 fans

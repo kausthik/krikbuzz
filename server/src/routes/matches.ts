@@ -25,7 +25,7 @@ matchRoutes.get("/:id/balls", loadMatch, async (req, res) => {
   let opened = false;
   for await (const page of getBallsSince(res.locals.match.id, since)) {
     if (!opened) res.type("json");
-    const chunk = (opened ? "," : '{"balls":[') + page.map((ball) => JSON.stringify(ball)).join(",");
+    const chunk = (opened ? "," : '{"balls":[') + page.map((ball) => ball.json).join(",");
     opened = true;
     if (!res.write(chunk)) {
       await new Promise<void>((resolve) => {

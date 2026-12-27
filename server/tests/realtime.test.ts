@@ -72,6 +72,21 @@ describe("WebSocket", () => {
     fan.ws.close();
   });
 
+  it("replays a long history from any point, over WebSocket and HTTP", async () => {
+    await pool.query(`insert into balls (match_id, seq, cycle, innings, over, ball, batter, bowler, runs_off_bat, extras, script_index)
+      select 'demo', $1 + g, 99, 1, 1, 1, 'A', 'B', 0, 0, 0 from generate_series(1, 2500) g`, [seq]);
+    seq += 2500;
+    // Twice, so the second round uses the shared pages
+    for (const since of [0, 999, 1000, 1001, seq - 1, 0, 1000]) {
+      const fan = connect(`matchId=demo&since=${since}`);
+      await vi.waitFor(() => expect(fan.balls().length).toBe(seq - since), 5000);
+      expect(fan.balls()).toEqual(range(since + 1, seq));
+      fan.ws.close();
+      const { body } = await app.call("GET", `/matches/demo/balls?since=${since}`);
+      expect(body.balls.map((b: Ball) => b.seq)).toEqual(range(since + 1, seq));
+    }
+  });
+
   it("refuses an unknown match, a bad `since` and a wrong path", async () => {
     await expect(connect("matchId=nope").opened).rejects.toThrow("404");
     await expect(connect("matchId=demo&since=abc").opened).rejects.toThrow("400");
