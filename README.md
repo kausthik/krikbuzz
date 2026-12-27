@@ -109,9 +109,9 @@ Things the brief leaves open, and what we chose.
 - The server sends alerts only to the known push services of Chrome, Firefox, Safari and Edge, so nobody can point it at another address.
 
 **Groq's free quota**
-- The match bowls 24 balls a minute, too many for one LLM call each. Every scripted ball gets its AI line once, is saved in `commentary_cache`, and is reused on every repeat.
-- Commentary makes at most one call every 6 seconds, so chat and ask have room. Until a ball has its AI line, it shows a template line. The cache fills over the first few repeats.
-- After a 429 from Groq, all calls stop for as long as Groq asks.
+- Our free account allows 100 calls a day per model, and the match bowls 24 balls a minute. So every scripted ball gets its AI line once, is saved in `commentary_cache`, and is reused on every repeat.
+- One call writes lines for 20 balls, ahead of time, so the whole match needs about 13 calls, once. Each line is checked against its own ball. Until a ball has its AI line, it shows a template line.
+- `GROQ_MODEL` can list several models, separated by commas. After a 429, that model is left alone for as long as Groq asks, and the next one is used.
 
 **Project**
 - **Separate client and server folders.** `client/` (React + Vite + Tailwind) and `server/` (Express + `ws`) each have their own packages. Shared types live in `shared/`.

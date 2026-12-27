@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { sendNotification, WebPushError } from "web-push";
+import { writeAhead } from "../src/ai/commentary.js";
 import { templateHighlights, writeHighlights } from "../src/ai/summary.js";
 import { pool } from "../src/db/pool.js";
 import { computeScorecard } from "../src/scoring/scorecard.js";
@@ -51,6 +52,25 @@ describe("wicket alerts", () => {
     await vi.waitFor(async () =>
       expect((await pool.query("select 1 from push_subscriptions")).rows).toHaveLength(0));
     expect(send).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("AI commentary", () => {
+  it("writes many balls in one call and keeps only the faithful lines", async () => {
+    vi.stubEnv("GROQ_API_KEY", "test").stubEnv("GROQ_MODEL", "test");
+    const real = globalThis.fetch;
+    const fetch = vi.fn(async (_url: string, init: { body: string }) => {
+      const { balls } = JSON.parse(JSON.parse(init.body).messages[1].content);
+      const lines = balls.map((b: any, i: number) => ({ id: b.id, line: i === 0 ? `${b.batter} drives it for 77!` : `${b.batter} faces ${b.bowler}.` }));
+      return Response.json({ choices: [{ message: { content: JSON.stringify({ lines: [...lines, { id: 9999, line: "x" }] }) } }] });
+    });
+    vi.stubGlobal("fetch", fetch);
+    expect(await writeAhead("demo", 240)).toBe(19); // wraps round the end of the script
+    expect(fetch).toHaveBeenCalledTimes(1);
+    const { rows } = await pool.query("select script_index from commentary_cache where source = 'ai' order by 1");
+    expect(rows.map((r) => r.script_index)).toEqual([...Array(12).keys(), 241, 242, 243, 244, 245, 246, 247]);
+    vi.stubGlobal("fetch", real);
+    vi.unstubAllEnvs();
   });
 });
 

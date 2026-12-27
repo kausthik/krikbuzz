@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { answerQuestion, SAFE_ANSWER } from "../src/ai/ask.js";
+import { askGroq } from "../src/ai/groq.js";
 import { isFaithful, templateLine } from "../src/ai/commentary.js";
 import { hasBlockedWord, isAbusive } from "../src/ai/moderation.js";
 import { computeScorecard } from "../src/scoring/scorecard.js";
@@ -40,6 +41,23 @@ describe("moderation", () => {
     groqReplies("not the expected shape");
     expect(await isAbusive("nice over")).toBe(false);
     expect(await isAbusive("tu chutiya hai")).toBe(true);
+  });
+});
+
+describe("Groq models", () => {
+  it("moves to the next model when one is out of quota, and leaves that one alone", async () => {
+    vi.stubEnv("GROQ_API_KEY", "test").stubEnv("GROQ_MODEL", "first, second");
+    const asked: string[] = [];
+    vi.stubGlobal("fetch", async (_url: string, init: { body: string }) => {
+      const { model } = JSON.parse(init.body);
+      asked.push(model);
+      return model === "first"
+        ? new Response("{}", { status: 429, headers: { "retry-after": "60" } })
+        : Response.json({ choices: [{ message: { content: '{"ok":true}' } }] });
+    });
+    expect(await askGroq("s", "u", 1000)).toEqual({ ok: true });
+    expect(await askGroq("s", "u", 1000)).toEqual({ ok: true });
+    expect(asked).toEqual(["first", "second", "second"]);
   });
 });
 
